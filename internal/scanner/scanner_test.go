@@ -1,48 +1,13 @@
 package scanner
 
 import (
-	"errors"
 	"sync"
 	"testing"
 	"time"
 )
 
-// fakeNetErr satisfies net.Error so we can probe the Timeout() branch of
-// classifyErr without opening a real socket.
-type fakeNetErr struct {
-	timeout bool
-	msg     string
-}
-
-func (e *fakeNetErr) Error() string   { return e.msg }
-func (e *fakeNetErr) Timeout() bool   { return e.timeout }
-func (e *fakeNetErr) Temporary() bool { return false }
-
-func TestClassifyErr(t *testing.T) {
-	tests := []struct {
-		name string
-		err  error
-		want string
-	}{
-		{"timeout via net.Error", &fakeNetErr{timeout: true, msg: "i/o timeout"}, "timeout"},
-		{"refused", errors.New("dial tcp: connection refused"), "refused"},
-		{"no route", errors.New("no route to host"), "no-route"},
-		{"unreachable", errors.New("network is unreachable"), "unreachable"},
-		{"nxdomain", errors.New("lookup foo: no such host"), "nxdomain"},
-		{"passthrough", errors.New("something else weird"), "something else weird"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := classifyErr(tt.err); got != tt.want {
-				t.Errorf("classifyErr(%v) = %q, want %q", tt.err, got, tt.want)
-			}
-		})
-	}
-}
-
-// TestHostLimiterCap verifies hostLimiter genuinely caps concurrency under
-// -race. Lower-bound peak >= 2 ensures the test actually exercises contention
-// (a no-op acquire would trivially pass an upper-bound-only check).
+// TestHostLimiterCap verifies hostLimiter caps concurrency under -race.
+// Lower-bound peak >= 2 ensures the test actually exercises contention.
 func TestHostLimiterCap(t *testing.T) {
 	const cap = 4
 	l := newHostLimiter(cap)

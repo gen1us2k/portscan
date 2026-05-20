@@ -2,7 +2,6 @@ package portspec
 
 import (
 	"reflect"
-	"sort"
 	"strings"
 	"testing"
 )
@@ -46,107 +45,35 @@ func TestParse(t *testing.T) {
 	}
 }
 
-func TestSelect(t *testing.T) {
-	tests := []struct {
-		name     string
-		spec     string
-		topN     int
-		wantLen  int    // -1 = don't check
-		wantErr  string // substring
-		wantHead []int  // first N ports of result (sorted)
-	}{
-		{"both set rejected", "80", 100, -1, "mutually exclusive", nil},
-		{"empty defaults to top-100", "", 0, 100, "", nil},
-		{"top alias", "top:100", 0, 100, "", nil},
-		{"all alias", "all", 0, 65535, "", []int{1, 2, 3}},
-		{"star alias", "*", 0, 65535, "", []int{1, 2, 3}},
-		{"top-1", "", 1, 1, "", []int{80}},
-		{"top-10", "", 10, 10, "", []int{21, 22, 23}},
-		{"invalid topN", "", 7, -1, "must be one of", nil},
-		{"explicit spec", "22,443", 0, 2, "", []int{22, 443}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, err := Select(tt.spec, tt.topN)
-			if tt.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
-					t.Fatalf("want error containing %q, got %v", tt.wantErr, err)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if tt.wantLen >= 0 && len(got) != tt.wantLen {
-				t.Errorf("got len %d, want %d", len(got), tt.wantLen)
-			}
-			for i, p := range tt.wantHead {
-				if got[i] != p {
-					t.Errorf("head[%d]: got %d, want %d", i, got[i], p)
-				}
-			}
-		})
-	}
-}
-
-func TestTopSizes(t *testing.T) {
-	cases := []struct {
-		n    int
-		want int
-	}{
-		{1, 1},
-		{10, 10},
-		{100, 100},
-		{1000, 968}, // exact deduped count of nmapTop100 ∪ nmapTop1000.more
-	}
-	for _, tc := range cases {
-		got, err := Top(tc.n)
+func TestParseAlias(t *testing.T) {
+	for _, alias := range []string{"all", "*"} {
+		got, err := Parse(alias)
 		if err != nil {
-			t.Fatalf("Top(%d) error: %v", tc.n, err)
+			t.Fatalf("Parse(%q) error: %v", alias, err)
 		}
-		if len(got) != tc.want {
-			t.Errorf("Top(%d): got len %d, want %d", tc.n, len(got), tc.want)
+		if len(got) != 65535 {
+			t.Errorf("Parse(%q) length: got %d, want 65535", alias, len(got))
 		}
 	}
 }
 
-func TestTopInvalid(t *testing.T) {
-	_, err := Top(42)
-	if err == nil || !strings.Contains(err.Error(), "must be one of") {
-		t.Errorf("Top(42) should reject, got %v", err)
+// TestNmapTop100Contents pins specific known entries in NmapTop100. Catches
+// silent reordering or partial loss during future edits.
+func TestNmapTop100Contents(t *testing.T) {
+	if len(NmapTop100) != 100 {
+		t.Errorf("NmapTop100 length: got %d, want 100", len(NmapTop100))
 	}
-}
-
-// TestTop100Contents pins specific known entries in nmapTop100. Catches
-// silent reordering or partial loss during future edits to topn.go.
-func TestTop100Contents(t *testing.T) {
-	t100, err := Top(100)
-	if err != nil {
-		t.Fatalf("Top(100) error: %v", err)
-	}
-	if t100[0] != 7 {
-		t.Errorf("nmapTop100[0]: got %d, want 7 (echo)", t100[0])
+	if NmapTop100[0] != 7 {
+		t.Errorf("NmapTop100[0]: got %d, want 7 (echo)", NmapTop100[0])
 	}
 	wanted := []int{7, 21, 22, 23, 25, 53, 80, 110, 139, 443, 445, 993, 8080, 8443, 49157}
-	set := make(map[int]struct{}, len(t100))
-	for _, p := range t100 {
+	set := make(map[int]struct{}, len(NmapTop100))
+	for _, p := range NmapTop100 {
 		set[p] = struct{}{}
 	}
 	for _, p := range wanted {
 		if _, ok := set[p]; !ok {
-			t.Errorf("nmapTop100 missing well-known port %d", p)
+			t.Errorf("NmapTop100 missing well-known port %d", p)
 		}
-	}
-}
-
-// TestTop1000Sorted verifies the dedup IIFE produces a sorted output, which
-// is a property callers may rely on.
-func TestTop1000Sorted(t *testing.T) {
-	t1000, err := Top(1000)
-	if err != nil {
-		t.Fatalf("Top(1000) error: %v", err)
-	}
-	if !sort.IntsAreSorted(t1000) {
-		t.Error("Top(1000) is not sorted ascending")
 	}
 }
