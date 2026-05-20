@@ -1,4 +1,4 @@
-package ctenum
+package discover
 
 import "testing"
 

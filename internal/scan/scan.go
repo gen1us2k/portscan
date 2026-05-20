@@ -1,5 +1,4 @@
-// Package scanner implements the concurrent TCP-connect port scanner.
-package scanner
+package scan
 
 import (
 	"context"
@@ -7,17 +6,23 @@ import (
 	"strconv"
 	"sync"
 	"time"
-
-	"portscan/internal/model"
 )
 
-// Scan-tuning constants — frozen values for the old -workers / -per-host /
-// -timeout flags.
+// Scan-tuning constants — frozen values for what used to be the
+// -workers / -per-host / -timeout flags.
 const (
-	Workers = 256                    // global concurrent dialers
-	PerHost = 64                     // max concurrent dialers per single host
-	Timeout = 800 * time.Millisecond // dial timeout per port
+	Workers = 256                    // global concurrent dialers (exported: main reports it)
+	perHost = 64                     // max concurrent dialers per single host
+	timeout = 800 * time.Millisecond // dial timeout per port
 )
+
+// Result is the outcome of one successful TCP probe. Closed probes are
+// filtered inside worker and never reach a Result value.
+type Result struct {
+	Host  string
+	Port  int
+	RTTMS int64
+}
 
 type job struct {
 	host string
@@ -27,10 +32,10 @@ type job struct {
 // Run launches the worker pool and returns a result channel that closes when
 // all probes complete. Only open ports produce a result; closed/errored
 // probes are dropped silently.
-func Run(ctx context.Context, targets []string, ports []int) <-chan model.ScanResult {
+func Run(ctx context.Context, hosts []string, ports []int) <-chan Result {
 	jobs := make(chan job, Workers)
-	results := make(chan model.ScanResult, Workers)
-	limiter := newHostLimiter(PerHost)
+	results := make(chan Result, Workers)
+	limiter := newHostLimiter(perHost)
 
 	var wg sync.WaitGroup
 	for i := 0; i < Workers; i++ {
@@ -42,15 +47,15 @@ func Run(ctx context.Context, targets []string, ports []int) <-chan model.ScanRe
 	}
 
 	// Interleave by port across hosts (h1:p1, h2:p1, ..., h1:p2, h2:p2, ...)
-	// so large port-range scans naturally spread load across all targets.
+	// so large port-range scans spread load across all targets.
 	go func() {
 		defer close(jobs)
 		for _, p := range ports {
-			for _, t := range targets {
+			for _, h := range hosts {
 				select {
 				case <-ctx.Done():
 					return
-				case jobs <- job{host: t, port: p}:
+				case jobs <- job{host: h, port: p}:
 				}
 			}
 		}
@@ -64,8 +69,8 @@ func Run(ctx context.Context, targets []string, ports []int) <-chan model.ScanRe
 	return results
 }
 
-func worker(ctx context.Context, limiter *hostLimiter, jobs <-chan job, out chan<- model.ScanResult) {
-	dialer := &net.Dialer{Timeout: Timeout}
+func worker(ctx context.Context, limiter *hostLimiter, jobs <-chan job, out chan<- Result) {
+	dialer := &net.Dialer{Timeout: timeout}
 	for {
 		select {
 		case <-ctx.Done():
@@ -84,14 +89,14 @@ func worker(ctx context.Context, limiter *hostLimiter, jobs <-chan job, out chan
 	}
 }
 
-func probe(ctx context.Context, dialer *net.Dialer, host string, port int) (model.ScanResult, bool) {
+func probe(ctx context.Context, dialer *net.Dialer, host string, port int) (Result, bool) {
 	addr := net.JoinHostPort(host, strconv.Itoa(port))
 	start := time.Now()
 	conn, err := dialer.DialContext(ctx, "tcp", addr)
 	rtt := time.Since(start).Milliseconds()
 	if err != nil {
-		return model.ScanResult{}, false
+		return Result{}, false
 	}
 	defer conn.Close()
-	return model.ScanResult{Host: host, Port: port, RTTMS: rtt}, true
+	return Result{Host: host, Port: port, RTTMS: rtt}, true
 }

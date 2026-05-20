@@ -14,14 +14,10 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"sort"
 	"time"
 
-	"portscan/internal/ctenum"
-	"portscan/internal/output"
-	"portscan/internal/portspec"
-	"portscan/internal/resolve"
-	"portscan/internal/scanner"
+	"portscan/internal/discover"
+	"portscan/internal/scan"
 )
 
 func main() {
@@ -40,69 +36,39 @@ func main() {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	targets, err := discoverTargets(ctx, *domain)
+	hosts, err := discover.Hosts(ctx, *domain)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		os.Exit(1)
 	}
-	fmt.Fprintf(os.Stderr, "discovered %d live host(s) under %s\n", len(targets), *domain)
+	fmt.Fprintf(os.Stderr, "discovered %d live host(s) under %s\n", len(hosts), *domain)
 
-	ports, err := selectPorts(*portsSpec)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "error: %v\n", err)
-		os.Exit(2)
+	ports := scan.DefaultPorts
+	if *portsSpec != "" {
+		ports, err = scan.ParsePorts(*portsSpec)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			os.Exit(2)
+		}
 	}
-	if len(ports) == 0 || len(targets) == 0 {
+	if len(ports) == 0 || len(hosts) == 0 {
 		fmt.Fprintln(os.Stderr, "error: nothing to scan")
 		os.Exit(2)
 	}
 
-	totalJobs := len(targets) * len(ports)
+	totalJobs := len(hosts) * len(ports)
 	fmt.Fprintf(os.Stderr, "scanning %d host(s) × %d port(s) = %d probes, %d workers\n",
-		len(targets), len(ports), totalJobs, scanner.Workers)
+		len(hosts), len(ports), totalJobs, scan.Workers)
 
-	results := scanner.Run(ctx, targets, ports)
+	results := scan.Run(ctx, hosts, ports)
 
 	start := time.Now()
 	openCount := 0
 	for r := range results {
 		openCount++
-		output.WriteText(os.Stdout, r)
+		fmt.Fprintf(os.Stdout, "open    %-40s :%-5d  rtt=%dms\n", r.Host, r.Port, r.RTTMS)
 	}
 
 	fmt.Fprintf(os.Stderr, "\ndone in %s — %d open / %d probes\n",
 		time.Since(start).Round(time.Millisecond), openCount, totalJobs)
-}
-
-func selectPorts(spec string) ([]int, error) {
-	if spec == "" {
-		return portspec.NmapTop100, nil
-	}
-	return portspec.Parse(spec)
-}
-
-// discoverTargets enumerates subdomains via CT logs, resolves each, and
-// returns the hostnames that actually have an A/AAAA record. Unresolved
-// hosts are always dropped.
-func discoverTargets(ctx context.Context, domain string) ([]string, error) {
-	fmt.Fprintf(os.Stderr, "enumerating %s via crt.sh ...\n", domain)
-	names, err := ctenum.Enumerate(ctx, domain)
-	if err != nil {
-		return nil, err
-	}
-	fmt.Fprintf(os.Stderr, "crt.sh returned %d candidate name(s); resolving ...\n", len(names))
-
-	resolved := resolve.All(ctx, names)
-	live := make([]string, 0, len(resolved))
-	dead := 0
-	for _, r := range resolved {
-		if r.Err != nil || len(r.IPs) == 0 {
-			dead++
-			continue
-		}
-		live = append(live, r.Host)
-	}
-	sort.Strings(live)
-	fmt.Fprintf(os.Stderr, "resolved %d / %d (dropped %d unresolved)\n", len(live), len(names), dead)
-	return live, nil
 }
