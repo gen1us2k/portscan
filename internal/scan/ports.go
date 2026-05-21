@@ -13,7 +13,7 @@ import (
 // counts them separately as "hidden" instead of "open" in the summary.
 // Unexported so external callers cannot mutate; the IsHidden predicate is
 // the only API surface.
-var hiddenPorts = []int{443, 8443}
+var hiddenPorts = []int{443, 8443, 9440}
 
 // IsHidden reports whether port is in the reporting-suppression set.
 // Linear scan; intentional given hiddenPorts is small (n=2 by default).
