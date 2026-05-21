@@ -44,7 +44,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		os.Exit(1)
 	}
-	fmt.Fprintf(os.Stderr, "discovered %d live host(s) under %s\n", len(hosts), *domain)
+	fmt.Fprintf(os.Stderr, "resolved %d host(s) under %s\n", len(hosts), *domain)
 
 	ports := scan.DefaultPorts
 	if *portsSpec != "" {
@@ -81,26 +81,25 @@ func main() {
 		time.Since(start).Round(time.Millisecond), openCount, hiddenCount, totalJobs)
 }
 
-// resolveHosts is the cache-or-discover composer. If noCache is true it
-// always calls discover.Hosts and writes nothing. Otherwise it tries
-// cache.Get first; on hit, returns the cached list. On miss/stale/any
-// error, falls through to discover.Hosts and best-effort cache.Put.
+// resolveHosts is the cache-or-discover composer. With noCache=true it
+// is a thin passthrough to discover.Hosts. Otherwise it tries cache.Get
+// first; on hit, returns the cached list. On miss/stale/any error, falls
+// through to discover.Hosts and best-effort cache.Put.
 func resolveHosts(ctx context.Context, domain string, noCache bool) ([]string, error) {
-	if !noCache {
-		if hosts, age, err := cache.Get(domain, cache.DefaultMaxAge); err == nil {
-			fmt.Fprintf(os.Stderr, "using %d cached host(s) for %s (age %s)\n",
-				len(hosts), domain, ageString(age))
-			return hosts, nil
-		}
+	if noCache {
+		return discover.Hosts(ctx, domain)
+	}
+	if hosts, age, err := cache.Get(domain, cache.DefaultMaxAge); err == nil {
+		fmt.Fprintf(os.Stderr, "using %d cached host(s) for %s (age %s)\n",
+			len(hosts), domain, ageString(age))
+		return hosts, nil
 	}
 	hosts, err := discover.Hosts(ctx, domain)
 	if err != nil {
 		return nil, err
 	}
-	if !noCache {
-		if err := cache.Put(domain, hosts); err != nil {
-			fmt.Fprintf(os.Stderr, "warning: cache write failed: %v\n", err)
-		}
+	if err := cache.Put(domain, hosts); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: cache write failed: %v\n", err)
 	}
 	return hosts, nil
 }
