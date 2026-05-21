@@ -135,7 +135,7 @@ func TestNewHostLimiterMinimum(t *testing.T) {
 	}
 }
 
-func TestIsWhitelisted(t *testing.T) {
+func TestIsHidden(t *testing.T) {
 	tests := []struct {
 		port int
 		want bool
@@ -149,8 +149,8 @@ func TestIsWhitelisted(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(fmt.Sprintf("port-%d", tt.port), func(t *testing.T) {
-			if got := IsWhitelisted(tt.port); got != tt.want {
-				t.Errorf("IsWhitelisted(%d) = %v, want %v", tt.port, got, tt.want)
+			if got := IsHidden(tt.port); got != tt.want {
+				t.Errorf("IsHidden(%d) = %v, want %v", tt.port, got, tt.want)
 			}
 		})
 	}

@@ -64,14 +64,16 @@ func main() {
 
 	start := time.Now()
 	openCount := 0
+	hiddenCount := 0
 	for r := range results {
-		if scan.IsWhitelisted(r.Port) {
+		if scan.IsHidden(r.Port) {
+			hiddenCount++
 			continue
 		}
 		openCount++
 		fmt.Fprintf(os.Stdout, "open    %-40s :%-5d  rtt=%dms\n", r.Host, r.Port, r.RTTMS)
 	}
 
-	fmt.Fprintf(os.Stderr, "\ndone in %s — %d open / %d probes\n",
-		time.Since(start).Round(time.Millisecond), openCount, totalJobs)
+	fmt.Fprintf(os.Stderr, "\ndone in %s — %d open / %d hidden / %d probes\n",
+		time.Since(start).Round(time.Millisecond), openCount, hiddenCount, totalJobs)
 }
