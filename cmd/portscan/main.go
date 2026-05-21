@@ -4,6 +4,7 @@
 //	portscan -domain altinity.cloud                # scan default top-100
 //	portscan -domain altinity.cloud -ports 80,443
 //	portscan -domain altinity.cloud -ports all
+//	portscan -domain altinity.cloud -no-cache      # force re-discovery
 //
 // Intended for authorized use: your own infrastructure, lab targets, CTFs, or
 // systems you have explicit written permission to test.
@@ -16,6 +17,7 @@ import (
 	"os"
 	"time"
 
+	"portscan/internal/cache"
 	"portscan/internal/discover"
 	"portscan/internal/scan"
 )
@@ -24,6 +26,7 @@ func main() {
 	var (
 		domain    = flag.String("domain", "", "apex domain to enumerate via CT logs, then scan (required)")
 		portsSpec = flag.String("ports", "", "ports: \"1-1024\", \"22,80,443\", \"all\". Defaults to nmap top-100.")
+		noCache   = flag.Bool("no-cache", false, "skip cache; re-run discover and do not write the cache")
 	)
 	flag.Parse()
 
@@ -36,7 +39,7 @@ func main() {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	hosts, err := discover.Hosts(ctx, *domain)
+	hosts, err := resolveHosts(ctx, *domain, *noCache)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		os.Exit(1)
@@ -76,4 +79,41 @@ func main() {
 
 	fmt.Fprintf(os.Stderr, "\ndone in %s — %d open / %d hidden / %d probes\n",
 		time.Since(start).Round(time.Millisecond), openCount, hiddenCount, totalJobs)
+}
+
+// resolveHosts is the cache-or-discover composer. If noCache is true it
+// always calls discover.Hosts and writes nothing. Otherwise it tries
+// cache.Get first; on hit, returns the cached list. On miss/stale/any
+// error, falls through to discover.Hosts and best-effort cache.Put.
+func resolveHosts(ctx context.Context, domain string, noCache bool) ([]string, error) {
+	if !noCache {
+		if hosts, age, err := cache.Get(domain, cache.DefaultMaxAge); err == nil {
+			fmt.Fprintf(os.Stderr, "using %d cached host(s) for %s (age %s)\n",
+				len(hosts), domain, ageString(age))
+			return hosts, nil
+		}
+	}
+	hosts, err := discover.Hosts(ctx, domain)
+	if err != nil {
+		return nil, err
+	}
+	if !noCache {
+		if err := cache.Put(domain, hosts); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: cache write failed: %v\n", err)
+		}
+	}
+	return hosts, nil
+}
+
+// ageString renders a time.Duration as "Xh Ym" (rounded down to the
+// nearest minute). Avoids the noisy default String() output for time
+// intervals in the stderr cache-hit line.
+func ageString(d time.Duration) string {
+	d = d.Round(time.Minute)
+	h := int(d / time.Hour)
+	m := int((d % time.Hour) / time.Minute)
+	if h == 0 {
+		return fmt.Sprintf("%dm", m)
+	}
+	return fmt.Sprintf("%dh %dm", h, m)
 }
