@@ -8,6 +8,25 @@ import (
 	"strings"
 )
 
+// whitelist holds the ports whose open-status is suppressed from reporting.
+// Probes still run against these ports; main.go silently drops them from
+// stdout and from the open-count summary. The name follows the user-facing
+// "whitelist" convention even though the semantics are deny-list (ports
+// that bypass reporting). Unexported so external callers cannot mutate;
+// the IsWhitelisted predicate is the only API surface.
+var whitelist = []int{443, 8443}
+
+// IsWhitelisted reports whether port is in the reporting-suppression set.
+// Linear scan; intentional given whitelist is small (n=2 by default).
+func IsWhitelisted(port int) bool {
+	for _, p := range whitelist {
+		if p == port {
+			return true
+		}
+	}
+	return false
+}
+
 // DefaultPorts is nmap's TCP top-100 by historical frequency; used as the
 // fallback when no explicit port spec is provided.
 var DefaultPorts = []int{

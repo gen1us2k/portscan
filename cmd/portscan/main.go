@@ -65,6 +65,9 @@ func main() {
 	start := time.Now()
 	openCount := 0
 	for r := range results {
+		if scan.IsWhitelisted(r.Port) {
+			continue
+		}
 		openCount++
 		fmt.Fprintf(os.Stdout, "open    %-40s :%-5d  rtt=%dms\n", r.Host, r.Port, r.RTTMS)
 	}

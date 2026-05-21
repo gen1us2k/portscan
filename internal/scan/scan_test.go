@@ -1,6 +1,7 @@
 package scan
 
 import (
+	"fmt"
 	"reflect"
 	"strings"
 	"sync"
@@ -131,5 +132,26 @@ func TestNewHostLimiterMinimum(t *testing.T) {
 	l2 := newHostLimiter(-5)
 	if l2.cap != 1 {
 		t.Errorf("perHost=-5 should clamp to 1, got %d", l2.cap)
+	}
+}
+
+func TestIsWhitelisted(t *testing.T) {
+	tests := []struct {
+		port int
+		want bool
+	}{
+		{443, true},
+		{8443, true},
+		{80, false},
+		{22, false},
+		{8080, false},
+		{0, false},
+	}
+	for _, tt := range tests {
+		t.Run(fmt.Sprintf("port-%d", tt.port), func(t *testing.T) {
+			if got := IsWhitelisted(tt.port); got != tt.want {
+				t.Errorf("IsWhitelisted(%d) = %v, want %v", tt.port, got, tt.want)
+			}
+		})
 	}
 }
