@@ -61,10 +61,12 @@ func TestParsePortsAlias(t *testing.T) {
 }
 
 // TestDefaultPortsContents pins specific known entries in DefaultPorts.
-// Catches silent reordering or partial loss during future edits.
+// Catches silent reordering or partial loss during future edits. The
+// length pin is a lower bound — DefaultPorts has grown past the original
+// nmap top-100 baseline and may continue to grow.
 func TestDefaultPortsContents(t *testing.T) {
-	if len(DefaultPorts) != 100 {
-		t.Errorf("DefaultPorts length: got %d, want 100", len(DefaultPorts))
+	if len(DefaultPorts) < 100 {
+		t.Errorf("DefaultPorts length: got %d, want >= 100", len(DefaultPorts))
 	}
 	if DefaultPorts[0] != 7 {
 		t.Errorf("DefaultPorts[0]: got %d, want 7 (echo)", DefaultPorts[0])
